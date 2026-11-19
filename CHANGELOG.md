@@ -1,0 +1,13 @@
+# DrawingDesk release history
+
+## 0.2.0 · 2026-11-19
+
+- **Agent setup.** Added a repeatable virtual-environment installer and synthetic test run. New intakes include an agent entry point, start page and SOP snapshot. Windows intakes also get a local search launcher.
+- **Verified-first answers.** Added single-read named-item lookup across trades, printed labels, grouped marks, prior issues and supported cooling-capacity conversions. Schedule comparisons check the reviewed row census and return material differences and open decisions.
+- **Approximate search.** Added suggestions for rough names, misspellings, abbreviations and partial marks, with issue and trade filters. Exact verified hits retain their fast path. Added a local browser search box using the same ranking as chat.
+- **Callout relationships.** Added on-demand status for a specific mapped callout and a command to save verified or unclear associations. Extraction links remain distinct from individually checked relationships.
+- **Maintenance.** Consolidated JSONL loading, compact value serialization and linked open-decision lookup. Distinct physical rows and drawing issues retain their identities. Expanded synthetic regression tests cover lookup, search, callouts, open decisions, coverage and changed sources.
+
+## Initial release · 2026-11-18
+
+Local PDF registration, resumable trade intake, strict coverage checks, source maps, high-use review plans and the append-only verification ledger. See commit `6cdb1fe`.

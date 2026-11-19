@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 
 import fitz
@@ -155,6 +156,25 @@ def initialize(root, manifest_path, name):
             "For questions, look up the verified field first. Save new source checks before answering.\n",
             encoding="utf-8",
         )
+        engine = Path(__file__).resolve().with_name("drawingdesk.py")
+        (stage / "AGENTS.md").write_text(
+            "# Drawing intake\n\nRead [START HERE.md](<START HERE.md>) and follow the [local SOP](SOP.md). "
+            "For an existing drawing question, query verified readings first. "
+            "The local installation at registration used these paths:\n\n"
+            f"- Python: `{sys.executable}`\n- CLI: `{engine}`\n"
+            "If the checkout moved, run its setup and use the CLI path printed there.\n",
+            encoding="utf-8",
+        )
+        if os.name == "nt":
+            # Quote paths, preserve literal percent signs and keep the job relative to this launcher.
+            executable = sys.executable.replace("%", "%%")
+            cli = str(engine).replace("%", "%%")
+            (stage / "Search drawings.cmd").write_text(
+                '@echo off\n@chcp 65001 >nul\nsetlocal DisableDelayedExpansion\npushd "%~dp0" || exit /b 1\n'
+                f'"{executable}" -B -X utf8 "{cli}" browse --job "."\n'
+                "if errorlevel 1 pause\npopd\n",
+                encoding="utf-8",
+            )
         stage.rename(root)
     link(name, root)
     return (

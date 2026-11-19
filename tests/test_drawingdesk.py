@@ -109,6 +109,14 @@ class DrawingDeskTest(unittest.TestCase):
         )
 
     def test_full_workflow_and_recall(self):
+        self.assertIn(
+            "START HERE.md", (self.intake / "AGENTS.md").read_text(encoding="utf-8")
+        )
+        if os.name == "nt":
+            self.assertIn(
+                'browse --job "."',
+                (self.intake / "Search drawings.cmd").read_text(encoding="utf-8"),
+            )
         self.assertEqual(
             json.loads(self.run_cli("find", "north"))["name"], "Demo North"
         )
@@ -147,6 +155,318 @@ class DrawingDeskTest(unittest.TestCase):
         self.run_job("index")
         self.assertEqual(
             json.loads(self.run_job("lookup", "--row", "unit-a"))["status"], "corrected"
+        )
+
+    def test_linked_open_decision_agrees_across_lookup_item_and_schedule(self):
+        self.setup_review()
+        self.input.write_text(json.dumps(self.fact))
+        self.run_job("record", str(self.input))
+        issue = dict(
+            self.fact,
+            scope="coordination",
+            row_key="decision",
+            field="governing_size",
+            reading=None,
+            status="open",
+            reason="Two supplied values disagree.",
+            applies_to=["unit-a"],
+        )
+        self.input.write_text(json.dumps(issue))
+        event = int(self.run_job("record", str(self.input)))
+
+        def reads():
+            return (
+                json.loads(
+                    self.run_job("lookup", "--row", "unit-a", "--field", "supply_cfm")
+                )["related_open"],
+                json.loads(self.run_job("item", "unit-a", "--fields", "supply_cfm"))[
+                    "open_decisions"
+                ],
+                json.loads(
+                    self.run_job(
+                        "schedule",
+                        "equipment",
+                        "--by",
+                        "supply_cfm",
+                        "--plan",
+                        str(self.plan),
+                    )
+                )["related_open"],
+            )
+
+        # Rechecking an open issue may repeat its links; all three lookup paths
+        # must return the current decision only once.
+        issue.update(prior_event=event, reason="Clarification still outstanding")
+        self.input.write_text(json.dumps(issue))
+        event = int(self.run_job("record", str(self.input)))
+        for hits in reads():
+            self.assertEqual([h["reason"] for h in hits], [issue["reason"]])
+        self.input.write_text(
+            json.dumps(
+                dict(
+                    issue,
+                    prior_event=event,
+                    status="corrected",
+                    reading="Clarified",
+                    applies_to=[],
+                )
+            )
+        )
+        self.run_job("record", str(self.input))
+        for hits in reads():
+            self.assertEqual(hits, [])
+
+    def test_schedule_compares_only_requested_verified_fields(self):
+        self.setup_review()
+        args = ("schedule", "equipment", "--by", "supply_cfm", "--plan", str(self.plan))
+        self.assertEqual(json.loads(self.run_job(*args))["status"], "incomplete")
+        self.input.write_text(json.dumps(self.fact))
+        event = int(self.run_job("record", str(self.input)))
+        result = json.loads(self.run_job(*args))
+        self.assertEqual(
+            (result["status"], result["rows"], result["distinct_values"]),
+            ("verified", 1, 1),
+        )
+        self.assertEqual(result["groups"][0]["tags"], ["UNIT-A"])
+        self.assertEqual(
+            json.loads(self.run_job(*args, "--compare", "unknown"))["status"],
+            "incomplete",
+        )
+        self.fact.update(status="open", reading=None, prior_event=event)
+        self.input.write_text(json.dumps(self.fact))
+        self.run_job("record", str(self.input))
+        self.assertEqual(json.loads(self.run_job(*args))["status"], "incomplete")
+
+    def test_callout_relationship_is_on_demand_scoped_and_reusable(self):
+        self.setup_review()
+        origin = self.pid + "/r00002"
+        lookup = ("lookup", "--record-id", origin, "--relation", "schedule")
+        missing = json.loads(self.run_job(*lookup))
+        self.assertEqual(
+            missing["relationship_status"], "mapped—relationship unverified"
+        )
+        self.assertEqual(
+            json.loads(self.run_job("lookup", "1250 CFM"))["record_id"], origin
+        )
+        # A region can be an independently identified target.
+        target = self.pid + "/page"
+        f = dict(
+            record_id=origin,
+            sha=self.sha,
+            box=missing["box"],
+            relation="schedule",
+            outcome="verified",
+            targets=[dict(id=target, sha=self.sha)],
+            method="Checked the rendered schedule",
+            reason="Callout belongs to the cited schedule region.",
+            prior_event=None,
+        )
+
+        def save():
+            self.input.write_text(json.dumps(f))
+            return int(self.run_job("record-link", str(self.input)))
+
+        f["targets"][0]["sha"] = "wrong"
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            save()
+        f["targets"][0]["sha"] = self.sha
+        first = save()
+        answer = json.loads(self.run_job(*lookup))
+        self.assertEqual(answer["relationship_status"], "verified")
+        self.assertEqual(answer["relationship_checks"][0]["targets"][0]["id"], target)
+        self.assertEqual(
+            json.loads(
+                self.run_job("map", "--record-id", origin, "--relation", "room")
+            )["relationship_status"],
+            "mapped—relationship unverified",
+        )
+        with self.assertRaisesRegex(ValueError, "Another review"):
+            save()
+        f.update(
+            outcome="unclear",
+            reason="Conflicting view; confirmation needed.",
+            targets=[],
+            prior_event=first,
+        )
+        second = save()
+        current = json.loads(self.run_job(*lookup))
+        self.assertEqual(current["relationship_status"], "checked—unclear")
+        self.assertEqual(current["relationship_checks"][0]["event"], second)
+        self.assertEqual(len(self.run_job("history", "--row", origin).splitlines()), 2)
+
+    def test_item_returns_capacity_room_and_open_decision_in_one_read(self):
+        import item_lookup
+
+        self.setup_review()
+
+        def save(field, value, status="added", prior=None):
+            fact = dict(
+                self.fact, field=field, reading=value, status=status, prior_event=prior
+            )
+            self.input.write_text(json.dumps(fact))
+            return int(self.run_job("record", str(self.input)))
+
+        capacity = save("cooling_total", "60")
+        save("served_area", "Example room")
+        save("plan_cooling_tons", 4)
+        decision = save("final_cooling_tons", None, "open")
+        save(
+            "cooling_total_unit_basis",
+            {"unit": "MBH", "value_event": capacity, "basis_event": decision},
+        )
+        sql = []
+        original = item_lookup.connect
+
+        def traced(root):
+            db = original(root)
+            db.set_trace_callback(sql.append)
+            return db
+
+        with patch.object(item_lookup, "connect", traced):
+            out = json.loads(
+                self.run_job(
+                    "item",
+                    "UNIT-A",
+                    "--fields",
+                    "served_area",
+                    "plan_cooling_tons",
+                    "cooling_total",
+                )
+            )
+        self.assertEqual(len(sql), 1)
+        self.assertEqual(
+            out["calculated_equivalents"][0]["schedule_equivalent_tons"], 5
+        )
+        self.assertEqual(out["open_decisions"][0]["event"], decision)
+        self.assertEqual(
+            {r["field"]: r["value"] for r in out["readings"]},
+            {
+                "cooling_total": "60",
+                "served_area": "Example room",
+                "plan_cooling_tons": 4,
+            },
+        )
+        save("cooling_total", "72", "corrected", capacity)
+        self.assertEqual(
+            json.loads(self.run_job("item", "unit-a"))["calculated_equivalents"], []
+        )
+        self.assertEqual(json.loads(self.run_job("item", "unit"))["pages"], {})
+
+    def test_item_printed_marks_grouped_tags_and_unverified_fallback(self):
+        self.setup_review()
+
+        def add(key, label, field, value, scope="fixture connections"):
+            self.input.write_text(
+                json.dumps(
+                    dict(
+                        self.fact,
+                        row_key=key,
+                        label=label,
+                        field=field,
+                        reading=value,
+                        scope=scope,
+                    )
+                )
+            )
+            self.run_job("record", str(self.input))
+
+        for row, size in [("row-01", "2 inch"), ("row-02", "3 inch")]:
+            add(row, "101A", "size", size, "openings")
+        for field, value in [("mark", "EF-5,8,10:14"), ("cfm", 225)]:
+            add("fan-group-1", "Fan group", field, value)
+
+        def view(tag, *args):
+            return json.loads(self.run_job("item", tag, *args))
+
+        duplicate = view(
+            "101A", "--fields", "size", "--scope", "openings", "--issue", "demo-issue1"
+        )
+        self.assertEqual(
+            [(r["row"], r["value"]) for r in duplicate["readings"]],
+            [("row-01", "2 inch"), ("row-02", "3 inch")],
+        )
+        for tag in ("ef-5", "EF-8", "EF-12"):
+            self.assertEqual(view(tag, "--fields", "cfm")["readings"][0]["value"], 225)
+        self.assertEqual(view("EF-1")["match_status"], "no verified item match")
+        self.assertEqual(view("EF-8", "--trade", "architectural")["pages"], {})
+        self.assertEqual(
+            view("101A", "--fields", "rating")["requested_fields_without_reading"],
+            ["rating"],
+        )
+        mapped = view(self.pid + "/r00002")
+        self.assertEqual(mapped["readings"], [])
+        self.assertEqual(
+            mapped["mapped_candidates_only"][0]["record"], self.pid + "/r00002"
+        )
+
+    def test_search_tolerates_names_and_preserves_identity(self):
+        from search_window import render_search, render_item
+
+        self.setup_review()
+        for tag, area in [("WH-2", "Receiving Office"), ("WH-12", "Shipping Office")]:
+            for field, value in [("served_area", area), ("storage_gal", 20)]:
+                self.input.write_text(
+                    json.dumps(
+                        dict(
+                            self.fact,
+                            row_key=tag.lower(),
+                            label=tag,
+                            field=field,
+                            reading=value,
+                            scope="Fixture connection schedule",
+                        )
+                    )
+                )
+                self.run_job("record", str(self.input))
+
+        def search(term, *opts):
+            return json.loads(self.run_job("search", term, *opts))["suggestions"]
+
+        for term in (
+            "watr heeter 2",
+            "waterheater 2",
+            "WH2",
+            "2 water heat",
+            "recieving ofice",
+        ):
+            with self.subTest(term=term):
+                best = search(term)[0]
+                self.assertEqual(
+                    (best["label"], best["page"], best["evidence"]),
+                    ("WH-2", self.pid, "has verified fields"),
+                )
+        self.assertFalse(search("WH 22"))
+        self.assertFalse(search("qzxkvt"))
+        self.assertFalse(search("recieving ofice", "--trade", "electrical"))
+        self.assertTrue(
+            any(r["evidence"] == "mapped only" for r in search("EQUIPMNT SCHED"))
+        )
+        partial = json.loads(self.run_job("item", "watr heeter 2"))
+        self.assertEqual(partial["readings"], [])
+        self.assertEqual(partial["suggestions"][0]["label"], "WH-2")
+        with patch(
+            "item_search.search_items",
+            side_effect=AssertionError("Exact hit ran fuzzy search"),
+        ):
+            self.assertEqual(
+                json.loads(self.run_job("item", "WH-2", "--fields", "storage_gal"))[
+                    "readings"
+                ][0]["value"],
+                20,
+            )
+        self.assertIn(
+            "WH-2", render_search(self.intake, "Demo", {"q": "recieving ofice"})
+        )
+        self.assertIn(
+            "Receiving Office",
+            render_item(
+                self.intake,
+                {
+                    "page": self.pid,
+                    "row": "wh-2",
+                    "scope": "Fixture connection schedule",
+                },
+            ),
         )
 
     def test_source_change_blocks_reuse(self):

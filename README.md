@@ -4,9 +4,17 @@ A local workflow engine for construction drawings. Register each physical PDF pa
 
 **What it does.** DrawingDesk copies and fingerprints local PDFs, prepares unsealed page drafts from PDF text and annotations, validates trade packets, rebuilds a searchable SQLite intake, generates a page map and maintains a separate append-only verification ledger. A source reviewer checks the drawing geometry, OCR, row/column associations, symbols and design conflicts. The final high-use check tests the actual fields listed in a source-based review plan.
 
-## Install
+## Set up a fresh checkout
 
-Python 3.11 or newer. Clone this repository and install the dependencies in a virtual environment using `python -m pip install -r requirements.txt`. Run `python drawingdesk.py --help`. Commands below assume the repository is the working directory. Absolute paths to the script work from another directory.
+Prerequisites are private repository access, Git, and Python 3.11+ with venv and SQLite FTS5/JSON support. Setup creates or reuses the checkout's virtual environment, installs [requirements.txt](requirements.txt), and tests the engine with synthetic drawings and an isolated jobs catalog. Installation requires a Python package index or a local wheelhouse.
+
+~~~text
+git clone https://github.com/dksolco-oss/DrawingDesk.git
+cd DrawingDesk
+python setup_drawingdesk.py
+~~~
+
+On Windows you can use `py -3 setup_drawingdesk.py`. On macOS/Linux use `python3` if needed. Setup prints the interpreter and CLI paths. In the examples below, use `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on macOS/Linux for `python`. Run the examples from the checkout, or use the absolute CLI path from another directory. [Agent entry point](AGENTS.md) · [Standard SOP](SOP.md) · [Release history](CHANGELOG.md)
 
 ## Start a job
 
@@ -30,6 +38,8 @@ python drawingdesk.py find North
 python drawingdesk.py resume mechanical --job "North Building"
 python drawingdesk.py prepare --page mech-issue1-p001 --job "North Building"
 ~~~
+
+The new intake has its own AGENTS.md, START HERE.md and SOP snapshot. Windows intakes also receive a Search drawings.cmd launcher for use after indexing. On each workstation add a pointer to the engine SOP in the usual workspace entry file and a link to the intake in the building's jobs map.
 
 Inspect the rendered page and the draft in the job's packet folder. Add the named regions, notes, links, structured rows and concrete gaps described in the SOP. A native-text draft cannot establish completeness of a graphic or raster table. When ready:
 
@@ -66,6 +76,43 @@ python drawingdesk.py history --row unit-a --job "North Building"
 ~~~
 
 The current lookup checks the registered source identity and returns sheet, physical PDF page, source rectangle, review method, event and reading. Use history for old values. A source revision needs its own identity. `index` preserves previous events. The per-user, local-only jobs directory defaults to `~/.drawingdesk/jobs.json`; set `DRAWINGDESK_CATALOG` to use another local index. For an existing compatible intake, use `link --name "Building name" --job PATH`.
+
+## Named items across trades
+
+Use `item "printed mark or name" --job JOB` for a single verified item. Select fields with `--fields` or narrow with `--trade`, `--issue`, `--scope` or `--page`. The output preserves the row key, printed label, event and issue for each reading. A verified hit takes one ledger query. An incomplete result may include up to 12 mapped candidates from the extraction for follow-up. Group membership uses explicit comma lists and unambiguous numeric tag continuations. A calculated cooling equivalent requires a current recorded unit basis. Use `schedule` for counts/comparisons and `callouts --relation` for an association that still needs a check.
+
+## Search by an approximate name
+
+Use `python drawingdesk.py search "recieving ofice" --job JOB` for ranked suggestions or `python drawingdesk.py browse --job JOB` for a local browser search box. Terms can be out of order, misspelled or partly typed. Search compares marks, item names, room and equipment descriptions, table headings, and mapped drawing text. Common trade terms such as rooftop unit/RTU and water heater/WH are expanded for discovery. Numeric tokens must match. Use `--trade`, `--page`, `--issue`, `--scope` or `--limit` to narrow command-line search.
+
+The ordinary `item` command attempts exact identity first and adds ranked suggestions on a miss. A suggestion identifies a possible record. A row with verified fields may still have an unresolved design decision. Inspect the candidate’s own row/record and issue before using a value. Mapped-only hits retain source coordinates for on-demand checks. The browser binds to a temporary port on the local computer while the command is running. Use Ctrl+C or close its console to stop it.
+
+## Callouts on demand
+
+Use a verified field directly for a schedule-value question. When the question asks what a callout refers to, use a relationship lookup:
+
+~~~text
+python drawingdesk.py callouts "UNIT-A" --job "North Building" --relation room
+python drawingdesk.py lookup --job "North Building" --record-id mech-issue1-p001/r00002 --relation schedule
+~~~
+
+The response includes the physical page, source rectangle, per-relation status, prior checks and extracted candidate links. Search by label, text, page or exact record ID. A verified target ID or label can also locate the source callout. Generic source annotations are candidates; their inclusion alone does not establish that they are placed callouts. Use an exact record ID to inspect a legend, an ambiguous source classification or another mapped record. A zero-result search is not a completeness claim.
+
+To save a relationship after checking the source image, provide a JSON file as in the example below. Replace sample values with the actual issue hashes and locations. Targets are intake record IDs, mapped region IDs or `event:<id>` for a current verified reading. Multiple targets may be supplied for the same relationship. Include a fresh target hash for each. Cite any current, earlier visual checks used as the basis in `evidence_events`.
+
+~~~json
+{"record_id":"mech-issue1-p001/r00002","sha":"<source SHA-256>","relation":"schedule",
+ "outcome":"verified","targets":[{"id":"mech-issue1-p001/schedule-row-a","sha":"<target SHA-256>"}],
+ "box":[65,80,235,113],"method":"Checked the leader and the matching schedule mark on the rendered sheet.",
+ "reason":"The arrow ends at UNIT-A and the schedule carries the same mark.","evidence_events":[],"prior_event":null}
+~~~
+
+~~~text
+python drawingdesk.py record-link checked-link.json --job "North Building"
+python drawingdesk.py history --job "North Building" --row mech-issue1-p001/r00002
+~~~
+
+An unclear association uses `"outcome":"unclear"`, an empty targets list and the specific missing evidence. Use the latest relationship event as `prior_event` to update it. Each saved event is keyed to the exact callout and relationship; old readings are retained. An open design decision remains separate. Current relationship lookups validate the source and target anchors, issue fingerprints and cited review events.
 
 ## Full-set completion
 

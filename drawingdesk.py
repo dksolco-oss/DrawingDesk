@@ -12,9 +12,10 @@ import fitz
 from acceptance import check
 from common import canonical, load, safe_local, within
 from intake_workflow import execute, write_atomic
-from ledger import append, connect, source_current
+from ledger import OPEN_BY_ITEM, append, connect, source_current
 from mapping import refresh_map
 from reporting import publish_log
+from relationships import RELATIONS, SCOPE as LINK_SCOPE, lookup_callouts, save_link
 from workspace import finish_page, initialize, jobs, link, prepare, resolve_job
 
 
@@ -55,7 +56,9 @@ def query(root, args):
         )
         bindings.append(args.limit)
         checked = set()
+        found = False
         for row in db.execute(sql, bindings):
+            found = True
             if args.action != "history" and row["page_id"] not in checked:
                 source_current(root, db, row["page_id"])
                 checked.add(row["page_id"])
@@ -64,14 +67,23 @@ def query(root, args):
                 result["related_open"] = [
                     dict(r)
                     for r in db.execute(
-                        """select o.label,o.reason from related_open a join checks f on f.event=a.open_event
-                       join current_checks o on o.page_id=f.page_id and o.sha=f.sha and o.row_key=f.row_key
-                       and o.scope=f.scope and o.field=f.field
-                       where a.page_id=? and a.row_key=? and o.status='open'""",
+                        f"SELECT label,reason FROM ({OPEN_BY_ITEM}) WHERE owner_page=? AND owner_row=?",
                         (row["page_id"], row["row_key"]),
                     )
                 ]
             output(result)
+    # Keep verified hits fast. A text search with no verified hit can still locate
+    # an extracted callout and show the missing relationship explicitly.
+    if (
+        not found
+        and args.action in ("map", "lookup")
+        and (args.text or getattr(args, "row", None))
+    ):
+        term = args.text or args.row
+        for hit in lookup_callouts(
+            root, term, page=args.page, limit=min(500, args.limit)
+        ):
+            output(hit)
 
 
 def crop(root, args):
@@ -112,6 +124,12 @@ def main(argv=None):
         "index",
         "check",
         "lookup",
+        "item",
+        "search",
+        "browse",
+        "callouts",
+        "record-link",
+        "schedule",
         "map",
         "history",
         "record",
@@ -130,7 +148,7 @@ def main(argv=None):
             cmd.add_argument("--name", required=True)
         if name == "init":
             cmd.add_argument("--manifest", type=Path, required=True)
-        if name == "find" or name in ("lookup", "map", "history"):
+        if name == "find" or name in ("lookup", "map", "history", "callouts"):
             cmd.add_argument("text", nargs="?", default="")
         if name in ("prepare", "finish-page", "crop"):
             cmd.add_argument("--page", required=True)
@@ -147,7 +165,7 @@ def main(argv=None):
             cmd.add_argument("--json", action="store_true")
         if name == "coordinate":
             cmd.add_argument("--require-complete", action="store_true")
-        if name in ("lookup", "map", "history"):
+        if name in ("lookup", "map", "history", "callouts"):
             cmd.add_argument("--page")
             cmd.add_argument("--limit", type=int, default=40)
         if name in ("lookup", "history"):
@@ -155,7 +173,46 @@ def main(argv=None):
             cmd.add_argument("--field")
         if name == "check":
             cmd.add_argument("--plan", type=Path, required=True)
-        if name == "record":
+        if name in ("item", "search"):
+            cmd.add_argument("--page", help="Physical page ID")
+            cmd.add_argument("--issue", help="Package ID")
+            cmd.add_argument("--trade", help="Trade name")
+            cmd.add_argument("--scope", help="Exact reviewed table or subject")
+            cmd.add_argument(
+                "tag",
+                help="Printed mark, item name, row key or record ID across trades",
+            )
+        if name == "search":
+            cmd.add_argument("--limit", type=int, default=8)
+        if name == "item":
+            cmd.add_argument(
+                "--fields",
+                nargs="+",
+                default=[],
+                help="Optional exact fields; open decisions are always included",
+            )
+        if name == "schedule":
+            cmd.add_argument(
+                "scope", help="Exact printed-table scope in the review ledger"
+            )
+            cmd.add_argument(
+                "--by", required=True, help="Verified field used for grouping"
+            )
+            cmd.add_argument("--compare", nargs="*", default=[])
+            cmd.add_argument("--page", help="Select a particular issue/page if needed")
+            cmd.add_argument(
+                "--plan",
+                type=Path,
+                help="Source-based row plan for intakes without a stored table census",
+            )
+        if name in ("callouts", "lookup", "map"):
+            cmd.add_argument(
+                "--relation",
+                choices=RELATIONS,
+                help="Check the association for mapped callouts",
+            )
+            cmd.add_argument("--record-id", help="Exact mapped callout ID")
+        if name in ("record", "record-link"):
             cmd.add_argument("fact", type=Path)
         if name == "crop":
             cmd.add_argument("--box", nargs=4, type=float, required=True)
@@ -203,12 +260,82 @@ def main(argv=None):
         print(result)
     elif args.action == "index":
         print(refresh_map(root))
+    elif args.action == "record-link":
+        print(save_link(root, load(args.fact)))
+    elif args.action == "callouts" or (
+        args.action in ("lookup", "map") and (args.relation or args.record_id)
+    ):
+        if getattr(args, "row", None) or getattr(args, "field", None):
+            raise ValueError(
+                "Use --record-id and --relation for callout relationships."
+            )
+        for hit in lookup_callouts(
+            root,
+            args.text,
+            page=args.page,
+            record=args.record_id,
+            relation=args.relation,
+            limit=args.limit,
+        ):
+            output(hit)
     elif args.action in ("map", "lookup", "history"):
         query(root, args)
+    elif args.action == "browse":
+        from search_window import browse
+
+        labels = jobs()
+        title = next(
+            (
+                name
+                for name, path in labels.items()
+                if name.casefold() == str(args.job).casefold() or Path(path) == root
+            ),
+            root.name,
+        )
+        browse(root, title)
+    elif args.action == "search":
+        from item_search import search_items
+
+        output(
+            {
+                "query": args.tag,
+                "suggestions": search_items(
+                    root,
+                    args.tag,
+                    page=args.page,
+                    trade=args.trade,
+                    issue=args.issue,
+                    scope=args.scope,
+                    limit=args.limit,
+                ),
+            }
+        )
+    elif args.action == "item":
+        from item_lookup import item_lookup
+
+        output(
+            item_lookup(
+                root,
+                args.tag,
+                args.fields,
+                page=args.page,
+                issue=args.issue,
+                trade=args.trade,
+                scope=args.scope,
+            )
+        )
+    elif args.action == "schedule":
+        from schedule_lookup import summarize
+
+        output(summarize(root, args.scope, args.by, args.compare, args.page, args.plan))
     elif args.action == "crop":
         crop(root, args)
     elif args.action == "record":
         fact = load(args.fact)
+        if fact.get("scope") == LINK_SCOPE:
+            raise ValueError(
+                "Use record-link to validate the source and target for this scope."
+            )
         with closing(connect(root, write=True)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             page = source_current(root, db, fact["page_id"])

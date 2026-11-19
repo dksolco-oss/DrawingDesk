@@ -3,7 +3,7 @@
 import hashlib
 import json
 import math
-from common import within, rows_from_file
+from common import compact_json as j, within, rows_from_file
 import sqlite3
 from datetime import datetime, timezone
 
@@ -22,10 +22,7 @@ def connect(root, *, write=False):
 
 def baseline(root, trade, page):
     path = within(root, root / "packets" / trade / "pages" / page / "records.jsonl")
-    return {
-        r["record_id"]: r
-        for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())
-    }
+    return {r["record_id"]: r for r in rows_from_file(path)}
 
 
 def source_current(root, db, page):
@@ -36,6 +33,10 @@ def source_current(root, db, page):
     ).fetchone()
     if row is None:
         raise ValueError("Unknown page: " + page)
+    return validate_registered_source(root, row, page)
+
+
+def validate_registered_source(root, row, page):
     catalog = rows_from_file(root / "register/sets.jsonl")
     source = next((s for s in catalog if s["set_id"] == row["set_id"]), None)
     if source is None or source["sha256"] != row["sha"]:
@@ -64,8 +65,14 @@ def source_current(root, db, page):
     return dict(row, file_path=str(path))
 
 
-def j(value):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+# Resolve superseded decisions once for field, item and schedule lookups.
+OPEN_BY_ITEM = """
+    SELECT DISTINCT a.page_id AS owner_page, a.row_key AS owner_row, o.event, o.label, o.reason
+    FROM related_open a JOIN checks f ON f.event=a.open_event
+    JOIN current_checks o ON o.page_id=f.page_id AND o.sha=f.sha
+        AND o.row_key=f.row_key AND o.scope=f.scope AND o.field=f.field
+    WHERE o.status='open'
+"""
 
 
 def append(root, db, fact, page, *, expected):

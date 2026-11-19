@@ -26,14 +26,6 @@ def save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def lines(path):
-    return [
-        json.loads(s)
-        for s in path.read_text(encoding="utf-8").splitlines()
-        if s.strip()
-    ]
-
-
 def write_lines(path, rows):
     with path.open("w", encoding="utf-8", newline="\n") as stream:
         for row in rows:
@@ -62,3 +54,11 @@ def rows_from_file(path):
         for line in Path(path).read_text(encoding="utf-8-sig").splitlines()
         if line.strip()
     ]
+
+
+# Compatibility with the original JSONL reader name.
+lines = rows_from_file
+
+
+def compact_json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))

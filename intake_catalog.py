@@ -9,19 +9,7 @@ from pathlib import Path
 
 from filelock import FileLock
 
-from common import safe_local, within
-
-
-def rows(path):
-    return [
-        json.loads(s)
-        for s in path.read_text(encoding="utf-8-sig").splitlines()
-        if s.strip()
-    ]
-
-
-def packed(value):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+from common import compact_json as packed, rows_from_file as rows, safe_local, within
 
 
 SCHEMA = """

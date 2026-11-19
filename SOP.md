@@ -2,6 +2,8 @@
 
 Use this workflow when a new construction drawing set arrives. A full-set request owns every registered trade through the final check. An explicitly limited assignment ends with the named trades and reports remaining project coverage.
 
+For questions about an existing set, query the current verified readings first. Once they answer every part of the question, cite the sheet and physical page and stop. See section 5 for counts, comparisons and source gaps.
+
 ## 1. Register the set and make it discoverable
 
 Give each building a distinct, memorable job name. Create a local intake with `init` and a manifest listing each PDF, issue and physical page in order. Record the printed sheet number and title separately from the unique package/page ID. Assign a page from another discipline to its actual trade. Keep duplicates and prior issues. Register a revised delivery under a new issue identity; a separate intake and job name may be used. Preserve earlier ledgers and link the new issue from the job index.
@@ -36,10 +38,25 @@ Run `check --plan REVIEW_PLAN.json` for final acceptance. Report the page denomi
 
 ## 5. Answer subsequent questions
 
-1. Find the building through the local catalog or jobs map. Query the latest verified field first. Match the package, printed sheet, physical page, row, column and units. Read related open issues.
-2. For an applicable current reading, answer directly and cite the sheet, physical PDF page and record or event ID. For a different issue, changed source, unresolved interpretation or unchecked claim, locate it in the map or intake database and open that source area.
-3. Save each newly checked fact before answering. Store a general note separately; store each keynote placement with its view, coordinates and definition ID. For an exhaustive question, document the entire area searched and coverage achieved.
-4. Query the event back. Cite the printed evidence and keep remaining design choices open. Takeoff, pricing and fabrication release require their own task-specific verification.
+Use a known job alias directly. Cite the issue, printed sheet and physical PDF page. Stop once the evidence covers the question.
+
+| Question | First command | What to check |
+|---|---|---|
+| One named item | `item "mark or name" --job JOB` | Retrieve the requested fields and applicable open decisions together. Keep duplicate rows and source issues distinct. |
+| Rough name, spelling or description | `search "words" --job JOB` or `browse --job JOB` | Compare mark, description, trade, sheet and issue. Ask a short choice if the answer depends on which candidate the user means. |
+| Schedule count or comparison | `schedule "Table scope" --job JOB --by FIELD --compare FIELD` | Supply `--plan FILE` for a new intake using a separate source-based row plan. Establish reviewed row coverage before giving a total. |
+| One known field | `lookup --job JOB --row KEY --field FIELD` | Use the current reading and its units. |
+| Which item or room a callout belongs to | `callouts --job JOB --record-id ID --relation RELATION` | Check the specific relationship requested. |
+
+Open the mapped source only for a needed missing, unclear, conflicting or stale fact. Save the new check with its reasoning and read it back. Repeated lookups of a current reading need no new event.
+
+### Callout relationships
+
+For a question about what a mapped callout belongs to, query `callouts` (or `lookup --relation`) first. Specify the relationship the answer needs: `item`, `room`, `schedule`, `definition`, `detail` or `view`. The same callout can have a verified schedule link and an unchecked room link.
+
+A location, a nearby label or an automatically resolved extraction link is a search lead. The lookup displays **mapped—relationship unverified** until there is a current, source-checked event for that particular association. This flag is computed from existing records when queried. It creates no obligation to inspect every sheet. An exact record ID can be used for any mapped annotation, including a callout originally captured as plain text. Ordinary candidate search skips legend and schedule examples.
+
+For an unchecked association needed to answer a question, use its cited crop and inspect the actual leader, room boundaries, legend and relevant target. A current earlier visual check that already establishes the same association may be reused by event ID. Keep a purely inferred match unverified. Save the checked association with `record-link` and read it back by record ID and relation. Include both ends, the source hash, crop bounds, method and reason. If the source cannot settle it, save an unclear finding with the specific gap. Reuse the saved outcome on later questions; reopen only for changed evidence or a different claim. An association can be verified while the design decision remains open.
 
 ## Fresh-chat acceptance
 
