@@ -81,7 +81,17 @@ def mapped_locations(root, tag, page, trade, issue):
     return hits
 
 
-def item_lookup(root, tag, fields=(), *, page=None, trade=None, issue=None, scope=None):
+def item_lookup(
+    root,
+    tag,
+    fields=(),
+    *,
+    page=None,
+    trade=None,
+    issue=None,
+    scope=None,
+    include_item_decisions=False,
+):
     tag = tag.strip()
     if not tag:
         raise ValueError("Supply a printed mark, item name, or record key.")
@@ -106,6 +116,12 @@ def item_lookup(root, tag, fields=(), *, page=None, trade=None, issue=None, scop
         ), item_events AS (
             SELECT * FROM hit
             UNION
+            SELECT o.* FROM current_checks o
+            WHERE :item_decisions AND o.status='open' AND EXISTS (
+                SELECT 1 FROM hit h WHERE h.trade=o.trade AND h.row_key=o.row_key COLLATE NOCASE
+                AND h.label=o.label COLLATE NOCASE
+            )
+            UNION
             SELECT o.* FROM current_checks o WHERE o.event IN (
                 SELECT link.event FROM ({OPEN_BY_ITEM}) link
                 JOIN hit h ON h.page_id=link.owner_page AND h.row_key=link.owner_row
@@ -122,7 +138,14 @@ def item_lookup(root, tag, fields=(), *, page=None, trade=None, issue=None, scop
         rows = list(
             db.execute(
                 sql,
-                dict(tag=tag.upper(), page=page, issue=issue, trade=trade, scope=scope),
+                dict(
+                    tag=tag.upper(),
+                    page=page,
+                    issue=issue,
+                    trade=trade,
+                    scope=scope,
+                    item_decisions=int(include_item_decisions),
+                ),
             )
         )
     pages = {}

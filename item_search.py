@@ -192,6 +192,16 @@ class Ranker:
         score = sum(scores) / len(scores)
         if self.raw == tokens(label):
             score += 0.17
+        elif (
+            len(mark := tokens(label)) >= 2
+            and len(mark) <= 5
+            and any(t[0].isdigit() for t in mark)
+            and any(
+                self.raw[i : i + len(mark)] == mark
+                for i in range(len(self.raw) - len(mark) + 1)
+            )
+        ):
+            score += 0.12
         elif exact_description:
             score += 0.14
         elif len(tokens(matched)) > 24:
@@ -230,6 +240,16 @@ def verified_items(db, params):
         if r["status"] == "open":
             continue
         result["evidence"] = "has verified fields"
+        if r["field"] in {
+            "area_served",
+            "served_area",
+            "service_area",
+            "equipment_location",
+            "room_name",
+        }:
+            area = json.loads(r["reading_json"])
+            if isinstance(area, str) and area.strip():
+                result["location"] = area
         if r["field"] in DESCRIPTORS:
             val = json.loads(r["reading_json"])
             if isinstance(val, str) and val != result["label"] and val not in descs:
@@ -246,7 +266,15 @@ def mapped_items(db, params):
 
 
 def search_items(
-    root, query, *, page=None, trade=None, issue=None, scope=None, limit=8
+    root,
+    query,
+    *,
+    page=None,
+    trade=None,
+    issue=None,
+    scope=None,
+    limit=8,
+    _identities=None,
 ):
     if not query.strip() or not 1 <= limit <= 50:
         raise ValueError("Supply a search phrase and a limit between 1 and 50.")
@@ -257,9 +285,33 @@ def search_items(
     top = []
     sequence = 0
 
-    def offer(score, matched, item):
+    def offer(score, matched, item, *, verified_row=False):
         nonlocal sequence
         sequence += 1
+        if _identities is not None:
+            # Assess distinct candidates before truncating display results. Repeated mapped
+            # occurrences of a label cannot crowd an ambiguous verified row off the list.
+            if verified_row:
+                identity = (
+                    "ledger",
+                    item["page"],
+                    item["row"],
+                    item.get("record") or item["scope"],
+                )
+            else:
+                identity = (
+                    "map",
+                    item["trade"],
+                    item["issue"],
+                    item["record"]
+                    if item.get("kind") in TABLE_ROWS
+                    else item["label"].casefold(),
+                )
+            prior = _identities.get(identity)
+            if prior is None or score > prior[0]:
+                _identities[identity] = (score, item)
+        if verified_row:
+            score += 0.07
         # Length is only a tie-breaker; short printed labels read better than paragraphs.
         ent = (round(score, 6), -len(matched), -sequence, matched, item)
         if len(top) < limit:
@@ -278,7 +330,7 @@ def search_items(
                 descs,
             )
             if score:
-                offer(score + 0.07, matched, obj)
+                offer(score, matched, obj, verified_row=True)
         path = within(root, root / "project.sqlite")
         if path.is_file():
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as raw:
@@ -332,3 +384,155 @@ def search_items(
             obj["matched_text"] = matched[:220]
             result.append(obj)
     return result
+
+
+# Compare lexical scores before the display-only preference for verified results.
+# These conservative boundaries are ranking rules, not probabilities.
+TABLE_ROWS = {"schedule_row", "column_schedule", "hardware_item"}
+CONTEXT_ONLY = {
+    "gap",
+    "heading",
+    "view_title",
+    "sheet_metadata",
+    "schedule",
+    "plan_view",
+    "named_view",
+}
+MIN_ANSWER_SCORE = 0.84
+AMBIGUITY_MARGIN = 0.08
+
+
+def _choice(candidate):
+    return {
+        k: candidate[k]
+        for k in (
+            "label",
+            "location",
+            "trade",
+            "issue",
+            "sheet",
+            "pdf_page",
+            "page",
+            "scope",
+            "row",
+            "record",
+        )
+        if k in candidate
+    }
+
+
+def _choice_text(c):
+    context = c.get("location") or c["scope"]
+    return f"{c['label']} ({context}, {c['sheet']} p. {c['pdf_page']}, {c['issue']})"
+
+
+def search_response(
+    root, query, *, page=None, trade=None, issue=None, scope=None, limit=8, fields=()
+):
+    """Return one cited verified result, a clarifying question, or mapped leads."""
+    from item_lookup import item_lookup
+
+    identities = {}
+    hits = search_items(
+        root,
+        query,
+        page=page,
+        trade=trade,
+        issue=issue,
+        scope=scope,
+        limit=limit,
+        _identities=identities,
+    )
+    result = {"query": query, "status": None, "answer": None, "suggestions": hits}
+    if not hits:
+        return {
+            **result,
+            "status": "no_match",
+            "question": "Can you give another name, room or sheet for the item?",
+        }
+    ranked = sorted(identities.values(), key=lambda pair: -pair[0])
+    top_score = ranked[0][0]
+    close = [(score, c) for score, c in ranked if score >= top_score - AMBIGUITY_MARGIN]
+    reviewed = [(score, c) for score, c in close if "row" in c]
+    # Mapped sightings of the same printed tag in the same discipline and issue are
+    # navigation leads. They are never used as proof of a value or of a room link.
+    reviewed_marks = {
+        (c["issue"], c["trade"], c["label"].casefold()) for _, c in reviewed
+    }
+    choices = [
+        c
+        for _, c in close
+        if "row" in c
+        or not reviewed
+        or (
+            c.get("kind") not in CONTEXT_ONLY
+            and (
+                (c["issue"], c["trade"], c["label"].casefold()) not in reviewed_marks
+                or c.get("kind") in TABLE_ROWS
+            )
+        )
+    ]
+    choices.sort(key=lambda c: c["evidence"] != "has verified fields")
+    if len(choices) > 1:
+        options = [_choice(c) for c in choices[:3]]
+        descriptions = [_choice_text(c) for c in options]
+        if len(set(descriptions)) != len(descriptions):
+            descriptions = [
+                f"{desc} [{c.get('row') or c.get('record')}]"
+                for desc, c in zip(descriptions, options)
+            ]
+        question = "Did you mean " + " or ".join(descriptions) + "?"
+        return {
+            **result,
+            "status": "ambiguous",
+            "question": question,
+            "choices": options,
+            "other_close_candidates": len(choices) - len(options),
+        }
+    if not reviewed:
+        return {
+            **result,
+            "status": "mapped_only",
+            "selected": _choice(choices[0]),
+            "next_step": "Verify the requested field at its mapped source before answering.",
+        }
+    score, candidate = reviewed[0]
+    if score < MIN_ANSWER_SCORE:
+        return {
+            **result,
+            "status": "confirm_match",
+            "question": "Did you mean " + _choice_text(candidate) + "?",
+            "choices": [_choice(candidate)],
+        }
+    selected = _choice(candidate)
+    answer = item_lookup(
+        root,
+        candidate.get("record") or candidate["row"],
+        fields,
+        page=candidate["page"],
+        scope=scope if candidate.get("record") else candidate["scope"],
+        include_item_decisions=True,
+    )
+    # Only this physical row was selected. If it changed between reads, withhold the answer.
+    if any(
+        r["row"] != candidate["row"] or r["label"] != candidate["label"]
+        for r in answer["readings"]
+    ) or not (
+        answer["readings"]
+        or answer["open_decisions"]
+        or answer["calculated_equivalents"]
+    ):
+        return {
+            **result,
+            "status": "needs_verification",
+            "selected": selected,
+            "next_step": "Check the selected row and requested fields.",
+        }
+    status = (
+        "needs_verification"
+        if answer["requested_fields_without_reading"]
+        else "verified"
+        if answer["readings"] or answer["calculated_equivalents"]
+        else "open"
+    )
+    return {**result, "status": status, "selected": selected, "answer": answer}

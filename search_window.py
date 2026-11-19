@@ -11,7 +11,7 @@ import webbrowser
 
 from common import within
 from item_lookup import item_lookup
-from item_search import search_items
+from item_search import search_response
 from ledger import connect, source_current
 
 CSS = """body{font:16px/1.5 system-ui,sans-serif;color:#183347;max-width:1060px;margin:3rem auto;padding:0 1rem}h1{font-size:2rem}input,select,button{font:inherit;padding:.45rem}input{width:min(26rem,85%)}button{background:#194f77;color:white;border:1px solid #194f77}form{display:flex;align-items:end;flex-wrap:wrap;gap:.6rem}label{display:grid;gap:.2rem}table{width:100%;border-collapse:collapse;margin-top:1rem}th,td{vertical-align:top;text-align:left;padding:.5rem;border-bottom:1px solid #cad4db}a{color:#125984}small{display:block;color:#435b6a}code{overflow-wrap:anywhere}"""
@@ -56,7 +56,13 @@ def render_search(root, job, args):
         + "</select></label><button>Search</button></form>",
     ]
     if q:
-        hits = search_items(root, q, trade=trade or None, limit=12)
+        response = search_response(root, q, trade=trade or None, limit=12)
+        hits = response["suggestions"]
+        if response["status"] in ("verified", "open"):
+            parts.append("<h2>" + e(response["selected"]["label"]) + "</h2>")
+            parts.append(reading_details(response["answer"]))
+        elif response.get("question"):
+            parts.append("<p>" + e(response["question"]) + "</p>")
         if hits:
             parts.append(
                 "<table><thead><tr><th>Possible match</th><th>Drawing</th><th>Evidence</th></tr></thead><tbody>"
@@ -137,12 +143,13 @@ def render_item(root, args):
     if not args.get("row") or not args.get("scope") or not pid:
         raise ValueError("Select an item from the search results.")
     result = item_lookup(root, args["row"], page=pid, scope=args["scope"])
-    vals = [r for r in result["readings"] if r["row"] == args["row"]]
+    return document(back + "<h1>" + e(args["row"]) + "</h1>" + reading_details(result))
+
+
+def reading_details(result):
+    vals = result["readings"]
     opens = result["open_decisions"]
-    parts = [
-        back,
-        "<h1>" + e((vals or opens or [{"label": args["row"]}])[0]["label"]) + "</h1>",
-    ]
+    parts = []
     for page in result["pages"].values():
         parts.append(
             "<p>"
@@ -176,9 +183,15 @@ def render_item(root, args):
                 + "</td></tr>"
             )
         parts.append("</table>")
+    for v in result["calculated_equivalents"]:
+        parts.append(
+            "<p>Scheduled cooling equivalent: "
+            + e(v["schedule_equivalent_tons"])
+            + " tons</p>"
+        )
     for v in opens:
         parts.append("<p><b>Open</b> " + e(v["reason"]) + "</p>")
-    return document("".join(parts))
+    return "".join(parts)
 
 
 class Handler(BaseHTTPRequestHandler):

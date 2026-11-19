@@ -1,5 +1,11 @@
 # DrawingDesk release history
 
+## 0.3.0 · 2026-11-19
+
+- A clear cross-trade search match now includes the verified row, field events, issue and page on the first call. Linked and same-item open decisions stay visible. Requested fields missing from the ledger remain unverified.
+- Competing items, duplicate schedule rows and revisions produce a clarification question before any values are given. The comparison uses all matching identities, including candidates outside the display limit. Source-only candidates remain navigation leads.
+- The local search window now displays the same answer or clarification inline.
+
 ## 0.2.1 · 2026-11-19
 
 - Approximate search now combines the equipment description and serving-room wording from the same reviewed row. Added common served-area field names and the “hot water tank” alias. A quantity question can supply the whole item phrase.

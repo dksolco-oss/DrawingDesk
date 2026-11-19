@@ -184,7 +184,7 @@ def main(argv=None):
             )
         if name == "search":
             cmd.add_argument("--limit", type=int, default=8)
-        if name == "item":
+        if name in ("item", "search"):
             cmd.add_argument(
                 "--fields",
                 nargs="+",
@@ -294,21 +294,19 @@ def main(argv=None):
         )
         browse(root, title)
     elif args.action == "search":
-        from item_search import search_items
+        from item_search import search_response
 
         output(
-            {
-                "query": args.tag,
-                "suggestions": search_items(
-                    root,
-                    args.tag,
-                    page=args.page,
-                    trade=args.trade,
-                    issue=args.issue,
-                    scope=args.scope,
-                    limit=args.limit,
-                ),
-            }
+            search_response(
+                root,
+                args.tag,
+                page=args.page,
+                trade=args.trade,
+                issue=args.issue,
+                scope=args.scope,
+                limit=args.limit,
+                fields=args.fields,
+            )
         )
     elif args.action == "item":
         from item_lookup import item_lookup

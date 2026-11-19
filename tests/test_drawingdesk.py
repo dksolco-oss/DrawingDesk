@@ -519,6 +519,72 @@ class DrawingDeskTest(unittest.TestCase):
         self.assertFalse(matches(noun_phrase + " 999"))
         self.assertFalse(matches("hot water tank by the records office"))
 
+    def test_first_search_answers_or_asks_on_identity(self):
+        from search_window import render_search
+
+        self.setup_review()
+
+        def add(tag, room, field, value, **extra):
+            self.input.write_text(
+                json.dumps(
+                    dict(
+                        self.fact,
+                        row_key=tag,
+                        label=tag,
+                        field=field,
+                        reading=value,
+                        **extra,
+                    )
+                )
+            )
+            self.run_job("record", str(self.input))
+
+        for tag, room, gallons, kw in [
+            ("WH-3", "Receiving Office", 24, 3),
+            ("WH-8", "Dispatch Office", 50, 9),
+        ]:
+            for field, value in [
+                ("area_served", room),
+                ("storage_gal", gallons),
+                ("input_kw", kw),
+            ]:
+                add(tag, room, field, value)
+        add(
+            "WH-3",
+            "Receiving Office",
+            "selection",
+            None,
+            scope="coordination",
+            status="open",
+            reason="Final selection awaiting approval.",
+        )
+
+        def search(q, *args):
+            return json.loads(self.run_job("search", q, *args))
+
+        query = "hot watter tank by the recieving ofice"
+        result = search(query, "--fields", "storage_gal", "input_kw")
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(
+            {r["field"]: r["value"] for r in result["answer"]["readings"]},
+            {"storage_gal": 24, "input_kw": 3},
+        )
+        self.assertEqual(result["answer"]["open_decisions"][0]["field"], "selection")
+        self.assertEqual(result["answer"]["pages"][self.pid]["pdf_page"], 1)
+        unclear = search("water heater", "--limit", "1")
+        self.assertEqual(unclear["status"], "ambiguous")
+        self.assertIsNone(unclear["answer"])
+        for room in ("Receiving Office", "Dispatch Office"):
+            self.assertIn(room, unclear["question"])
+        self.assertEqual(
+            search(query, "--fields", "missing")["status"], "needs_verification"
+        )
+        self.assertEqual(search("qzxkvt")["status"], "no_match")
+        self.assertIn("storage_gal", render_search(self.intake, "Demo", {"q": query}))
+        self.assertIn(
+            "Did you mean", render_search(self.intake, "Demo", {"q": "water heater"})
+        )
+
     def test_source_change_blocks_reuse(self):
         self.setup_review()
         self.input.write_text(json.dumps(self.fact))
