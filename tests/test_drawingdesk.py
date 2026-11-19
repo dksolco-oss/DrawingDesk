@@ -481,6 +481,44 @@ class DrawingDeskTest(unittest.TestCase):
             ),
         )
 
+    def test_full_phrase_combines_equipment_and_area_on_the_same_verified_row(self):
+        self.setup_review()
+        for tag, room, kind in [
+            ("E-3", "Receiving Office 20", "Electric water heater"),
+            ("E-8", "Dispatch Office 21", "Electric water heater"),
+            ("E-6", "Records Office 19", "Supply fan"),
+        ]:
+            for field, reading in [("area_served", room), ("description", kind)]:
+                self.input.write_text(
+                    json.dumps(
+                        dict(
+                            self.fact,
+                            row_key=tag,
+                            label=tag,
+                            field=field,
+                            reading=reading,
+                            scope="Equipment",
+                        )
+                    )
+                )
+                self.run_job("record", str(self.input))
+
+        def matches(phrase):
+            return json.loads(self.run_job("search", phrase))["suggestions"]
+
+        noun_phrase = "hot watter tank by the recieving ofice"
+        full_question = f"For Demo North, how many gallons is the {noun_phrase}, and what’s its electrical input?"
+        for query in (noun_phrase, full_question):
+            hits = matches(query)
+            self.assertEqual(hits[0]["label"], "E-3")
+            self.assertEqual(hits[0]["evidence"], "has verified fields")
+            self.assertNotIn("E-8", [hit["label"] for hit in hits])
+        self.assertEqual(
+            matches("hot watter tank by the dispatch ofice")[0]["label"], "E-8"
+        )
+        self.assertFalse(matches(noun_phrase + " 999"))
+        self.assertFalse(matches("hot water tank by the records office"))
+
     def test_source_change_blocks_reuse(self):
         self.setup_review()
         self.input.write_text(json.dumps(self.fact))

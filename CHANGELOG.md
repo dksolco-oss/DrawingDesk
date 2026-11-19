@@ -1,5 +1,10 @@
 # DrawingDesk release history
 
+## 0.2.1 · 2026-11-19
+
+- Approximate search now combines the equipment description and serving-room wording from the same reviewed row. Added common served-area field names and the “hot water tank” alias. A quantity question can supply the whole item phrase.
+- Added regression coverage for misspelled full phrases, two similar items in different rooms, and exact numeric constraints. Chat search and the local browser share the fix.
+
 ## 0.2.0 · 2026-11-19
 
 - **Agent setup.** Added a repeatable virtual-environment installer and synthetic test run. New intakes include an agent entry point, start page and SOP snapshot. Windows intakes also get a local search launcher.

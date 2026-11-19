@@ -43,7 +43,7 @@ Use a known job alias directly. Cite the issue, printed sheet and physical PDF p
 | Question | First command | What to check |
 |---|---|---|
 | One named item | `item "mark or name" --job JOB` | Retrieve the requested fields and applicable open decisions together. Keep duplicate rows and source issues distinct. |
-| Rough name, spelling or description | `search "words" --job JOB` or `browse --job JOB` | Compare mark, description, trade, sheet and issue. Ask a short choice if the answer depends on which candidate the user means. |
+| Rough name, spelling or description | `search "words" --job JOB` or `browse --job JOB` | Search the full item-and-room wording first. Compare mark, room, trade, sheet and issue. Ask a short choice if the answer depends on which candidate the user means. |
 | Schedule count or comparison | `schedule "Table scope" --job JOB --by FIELD --compare FIELD` | Supply `--plan FILE` for a new intake using a separate source-based row plan. Establish reviewed row coverage before giving a total. |
 | One known field | `lookup --job JOB --row KEY --field FIELD` | Use the current reading and its units. |
 | Which item or room a callout belongs to | `callouts --job JOB --record-id ID --relation RELATION` | Check the specific relationship requested. |

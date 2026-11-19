@@ -15,7 +15,7 @@ from ledger import connect, source_current
 # Vocabulary for discovery only. Exact lookup remains responsible for any answer.
 FAMILIES = {
     "rtu": ("rooftop unit", "roof top unit"),
-    "wh": ("water heater", "hot water heater"),
+    "wh": ("water heater", "hot water heater", "hot water tank"),
     "ef": ("exhaust fan", "extract fan"),
     "ahu": ("air handling unit", "air handler"),
     "vav": ("variable air volume",),
@@ -57,6 +57,8 @@ OMIT = {
 }
 DESCRIPTORS = {
     "served_area",
+    "area_served",
+    "service_area",
     "room_name",
     "equipment_location",
     "room_as_printed",
@@ -93,23 +95,35 @@ def tokens(value):
 def expanded(parts):
     out = set(parts)
     for term, phrases in FAMILIES.items():
-        for phrase in phrases:
-            words = tokens(phrase)
-            if (
-                term in parts
-                or "".join(words) in parts
-                or (
-                    len(words) <= len(parts)
-                    and any(
-                        parts[i : i + len(words)] == words
-                        for i in range(len(parts) - len(words) + 1)
-                    )
-                )
-            ):
-                out.add(term)
+        variants = [tokens(phrase) for phrase in phrases]
+        if term in parts or any(
+            "".join(words) in parts
+            or any(
+                parts[i : i + len(words)] == words
+                for i in range(len(parts) - len(words) + 1)
+            )
+            for words in variants
+        ):
+            out.add(term)
+            for words in variants:
                 out.update(words)
                 out.add("".join(words))
     return out
+
+
+def identity_phrase(query):
+    """For a quantity question, search the described object; its requested units are not its name."""
+    question = query.replace("’", "'").strip()
+    match = re.fullmatch(
+        r"(?:for [^,?]+,\s*)?how (?:many|much) [a-z][a-z -]{0,34}? (?:is|are|does|do) (.+)",
+        question,
+        re.I,
+    )
+    if not match:
+        return query
+    return re.split(
+        r"(?:,\s*|\s+)and\s+(?:what\b|how\b)", match[1], maxsplit=1, flags=re.I
+    )[0]
 
 
 def similarity(q, word):
@@ -130,7 +144,7 @@ def similarity(q, word):
 
 class Ranker:
     def __init__(self, query):
-        self.raw = tokens(query)
+        self.raw = tokens(identity_phrase(query))
         self.q = tuple(
             dict.fromkeys(
                 w
@@ -152,43 +166,37 @@ class Ranker:
     def score(self, label, context, descriptions):
         primary = self.vector(label)
         ctx = self.vector(context)
-        best = 0.0
+        if not self.q:
+            return 0.0, label
+        strength = [0.0] * len(self.q)
         matched = label
-        for desc in ("", *descriptions):
+        best_gain = 0.0
+        exact_description = False
+        for desc in descriptions:
             vec = self.vector(desc)
-            vals = [max(a, 0.97 * b, 0.83 * c) for a, b, c in zip(primary, vec, ctx)]
-            if any(
-                q[0].isdigit() and max(a, b) == 0
-                for q, a, b in zip(self.q, primary, vec)
-            ):
-                continue
-            if (
-                not vals
-                or min(vals) < 0.60
-                or not any(max(a, b) > 0 for a, b in zip(primary, vec))
-            ):
-                continue
-            score = sum(vals) / len(vals)
-            if self.raw == tokens(label):
-                score += 0.17
-            elif desc and self.raw == tokens(desc):
-                score += 0.14
-            if (
-                not (self.raw == tokens(label) or desc and self.raw == tokens(desc))
-                and len(tokens(desc if desc else label)) > 24
-            ):
-                score -= 0.045
-            if score > best:
-                best = score
-                matched = (
-                    desc
-                    if desc
-                    and any(
-                        b > a and b > c * 0.83 for a, b, c in zip(primary, vec, ctx)
-                    )
-                    else label
-                )
-        return best, matched
+            gain = sum(
+                max(0.0, d - max(p, 0.83 * c)) for d, p, c in zip(vec, primary, ctx)
+            )
+            if gain > best_gain:
+                best_gain, matched = gain, desc
+            strength = [max(old, new) for old, new in zip(strength, vec)]
+            exact_description |= self.raw == tokens(desc)
+        direct = [max(p, d) for p, d in zip(primary, strength)]
+        if not any(direct) or any(
+            q[0].isdigit() and d == 0 for q, d in zip(self.q, direct)
+        ):
+            return 0.0, label
+        scores = [max(p, 0.97 * d, 0.83 * c) for p, d, c in zip(primary, strength, ctx)]
+        if min(scores) < 0.60:
+            return 0.0, label
+        score = sum(scores) / len(scores)
+        if self.raw == tokens(label):
+            score += 0.17
+        elif exact_description:
+            score += 0.14
+        elif len(tokens(matched)) > 24:
+            score -= 0.045
+        return score, matched
 
 
 def verified_items(db, params):
