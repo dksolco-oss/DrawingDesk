@@ -6,6 +6,7 @@
 - **Verified-first answers.** Added single-read named-item lookup across trades, printed labels, grouped marks, prior issues and supported cooling-capacity conversions. Schedule comparisons check the reviewed row census and return material differences and open decisions.
 - **Approximate search.** Added suggestions for rough names, misspellings, abbreviations and partial marks, with issue and trade filters. Exact verified hits retain their fast path. Added a local browser search box using the same ranking as chat.
 - **Callout relationships.** Added on-demand status for a specific mapped callout and a command to save verified or unclear associations. Extraction links remain distinct from individually checked relationships.
+- **Machine-readable CLI.** Switched to the current PyMuPDF import with a legacy fallback and added a subprocess test that requires clean JSON output outside the checkout.
 - **Maintenance.** Consolidated JSONL loading, compact value serialization and linked open-decision lookup. Distinct physical rows and drawing issues retain their identities. Expanded synthetic regression tests cover lookup, search, callouts, open decisions, coverage and changed sources.
 
 ## Initial release · 2026-11-18

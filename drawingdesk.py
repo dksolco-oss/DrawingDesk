@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-import fitz
+from pdf_api import fitz
 
 from acceptance import check
 from common import canonical, load, safe_local, within

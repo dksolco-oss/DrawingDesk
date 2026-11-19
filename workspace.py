@@ -9,7 +9,7 @@ import shutil
 import sys
 import tempfile
 
-import fitz
+from pdf_api import fitz
 from filelock import FileLock
 
 from common import file_hash, load, safe_local, within, write_lines

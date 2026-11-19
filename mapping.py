@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-import fitz
+from pdf_api import fitz
 from filelock import FileLock
 
 from common import file_hash, within

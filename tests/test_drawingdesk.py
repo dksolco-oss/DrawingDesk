@@ -3,11 +3,13 @@ import io
 import json
 import os
 import tempfile
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import fitz
+from pdf_api import fitz
 
 from drawingdesk import main
 
@@ -107,6 +109,16 @@ class DrawingDeskTest(unittest.TestCase):
                 }
             )
         )
+
+    def test_cli_starts_with_parseable_json_outside_checkout(self):
+        engine = Path(__file__).resolve().parents[1] / "drawingdesk.py"
+        response = subprocess.check_output(
+            [sys.executable, "-B", str(engine), "find", "Demo North"],
+            cwd=self.base,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(json.loads(response)["name"], "Demo North")
 
     def test_full_workflow_and_recall(self):
         self.assertIn(
