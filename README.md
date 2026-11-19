@@ -4,6 +4,8 @@ A local workflow engine for construction drawings. Register each physical PDF pa
 
 **What it does.** DrawingDesk copies and fingerprints local PDFs, prepares unsealed page drafts from PDF text and annotations, validates trade packets, rebuilds a searchable SQLite intake, generates a page map and maintains a separate append-only verification ledger. A source reviewer checks the drawing geometry, OCR, row/column associations, symbols and design conflicts. The final high-use check tests the actual fields listed in a source-based review plan.
 
+For provider selection, escalation criteria and dry-run examples, follow [model routing](SOP.md#model-routing).
+
 ## Set up a fresh checkout
 
 Prerequisites are private repository access, Git, and Python 3.11+ with venv and SQLite FTS5/JSON support. Setup creates or reuses the checkout's virtual environment, installs [requirements.txt](requirements.txt), and tests the engine with synthetic drawings and an isolated jobs catalog. Installation requires a Python package index or a local wheelhouse.

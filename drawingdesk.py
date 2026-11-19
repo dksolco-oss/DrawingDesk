@@ -14,6 +14,7 @@ from common import canonical, load, safe_local, within
 from intake_workflow import execute, write_atomic
 from ledger import OPEN_BY_ITEM, append, connect, source_current
 from mapping import refresh_map
+from model_routing import add_command as add_route_command, print_route
 from reporting import publish_log
 from relationships import RELATIONS, SCOPE as LINK_SCOPE, lookup_callouts, save_link
 from workspace import finish_page, initialize, jobs, link, prepare, resolve_job
@@ -112,6 +113,7 @@ def crop(root, args):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     commands = ap.add_subparsers(dest="action", required=True)
+    add_route_command(commands)
     for name in (
         "init",
         "link",
@@ -218,6 +220,9 @@ def main(argv=None):
             cmd.add_argument("--box", nargs=4, type=float, required=True)
             cmd.add_argument("--scale", type=float, default=2)
     args = ap.parse_args(argv)
+    if args.action == "route":
+        print_route(args)
+        return
     if args.action == "find":
         for name, path in sorted(jobs().items()):
             if args.text.casefold() in name.casefold():

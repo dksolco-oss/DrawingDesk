@@ -4,6 +4,28 @@ Use this workflow when a new construction drawing set arrives. A full-set reques
 
 For questions about an existing set, query the current verified readings first. Once they answer every part of the question, cite the sheet and physical page and stop. See section 5 for counts, comparisons and source gaps.
 
+## Model routing
+
+**Codex owns the task and the final answer.** Reuse a current source-verified answer, cite it and stop. Look up an ordinary question directly. The optional `route` command explains a decision or tests this policy; routine questions skip that extra call.
+
+| Evidence at hand | Who handles it | Action |
+|---|---|---|
+| Verified reading for the requested item, issue and field | Codex · GPT-6.2 Sol, low effort | Give the value, citation and any open decision that affects it. Stop. |
+| Several plausible items | Codex · Sol, low | Ask one identifying question. |
+| Unchecked fact or new page | Codex · Sol, medium | Read the smallest source region or record that resolves it. Include headers, units or surrounding correspondence when needed. Save the check through the project's existing procedure. |
+| Difficult visual association, revision or source interpretation | Codex · GPT-6.2 Astra, high effort | Compare the specific originals and record what each establishes. |
+| Required source is missing, or the originals clearly disagree | Codex | Cite the gap or both readings, preserve the open decision and identify the designer, owner or other responsible party. |
+| Two credible interpretations remain **after** a source check, the difference affects a decision, and an independent reader could distinguish them | Codex proposes Claude Code · Opus (Opus 5.5 preferred where available) | Ask the user before opening a visible Claude session. A second opinion is limited to the disputed evidence. |
+| Bulk intake | Codex · Sol, medium, using native extraction first | Gemini 3.8 Flash is a candidate for a separately approved benchmark on synthetic or otherwise authorized material. Adoption needs an approved visible route and a demonstrated time, accuracy or usage benefit. Production routing stays with Codex. |
+
+**Claude handoff.** State the exact question, the decision it affects, why an independent reading helps, the proposed model, and expected Claude Pro usage (for example, one visible session reading two cropped details). Obtain explicit approval for that assignment. An earlier setup approval or a business approval gate supplies no authority to delegate. An explicit request for that exact Claude task counts once. If approval is absent or declined, Codex continues the available local work.
+
+After approval, write one uniquely named local handoff with the objective, permitted evidence and edits, project rules, unique result path and completion criteria. Use the workstation's approved visible interactive Claude Code subscription launcher. The user handles terminal prompts. Codex reads the saved result, checks its sources and reports the final disposition. SharePoint stays read/copy-only during the handoff. Email remains subject to finished-package approval. Hidden agents, fanout and automatic provider calls are excluded. On the configured Windows workstation, use the local `open-claude-handoff.py --project PROJECT --handoff ABSOLUTE_HANDOFF_FILE` launcher after approval. Codex retains the final answer even when the reviewer disagrees.
+
+**DrawingDesk example.** When a plan label and the scheduled capacity have both been verified and disagree, return both with the open sizing decision. If a leader could instead belong to either of two units and that distinction changes pricing, check the crop and schedule locally. Ask about one independent Claude reading only if the ambiguity survives that check.
+
+Dry-run examples: `python drawingdesk.py route verified`, `python drawingdesk.py route documented-conflict --material --independent-useful`, and `python drawingdesk.py route competing-readings --material --independent-useful`.
+
 ## 1. Register the set and make it discoverable
 
 Give each building a distinct, memorable job name. Create a local intake with `init` and a manifest listing each PDF, issue and physical page in order. Record the printed sheet number and title separately from the unique package/page ID. Assign a page from another discipline to its actual trade. Keep duplicates and prior issues. Register a revised delivery under a new issue identity; a separate intake and job name may be used. Preserve earlier ledgers and link the new issue from the job index.

@@ -1,5 +1,9 @@
 # DrawingDesk release history
 
+## Unreleased
+
+- Codex-led model-routing SOP and offline `route` command. Verified lookups stay local. Material unresolved interpretations can trigger an assignment-specific approval request for visible Claude review.
+
 ## 0.3.0 · 2026-11-19
 
 - A clear cross-trade search match now includes the verified row, field events, issue and page on the first call. Linked and same-item open decisions stay visible. Requested fields missing from the ledger remain unverified.
