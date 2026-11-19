@@ -22,18 +22,31 @@ class ModelRoutingTests(unittest.TestCase):
         result = json.loads(buf.getvalue())
         self.assertEqual(result["lead"], "Codex")
         self.assertEqual(result["external_session"], "none")
+        self.assertEqual(result["effort"], "high")
         return result
 
     def test_setup_or_flow_gate_cannot_approve_a_provider_launch(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
-            main(["route", "competing-readings", "--material", "--independent-useful", "--approve", "review"])
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            main(
+                [
+                    "route",
+                    "competing-readings",
+                    "--material",
+                    "--independent-useful",
+                    "--approve",
+                    "review",
+                ]
+            )
         self.assertEqual(caught.exception.code, 2)
 
     def test_verified_lookup_uses_sol_and_stops(self):
         result = self.route("verified")
         self.assertEqual(
             (result["action"], result["model"], result["effort"]),
-            ("answer_and_stop", "GPT-6.2 Sol", "low"),
+            ("answer_and_stop", "GPT-6.2 Sol", "high"),
         )
 
     def test_local_source_and_item_routes(self):
@@ -68,5 +81,12 @@ class ModelRoutingTests(unittest.TestCase):
                 )
         result = self.route("competing-readings", "--material", "--independent-useful")
         self.assertEqual(result["action"], "ask_for_specific_handoff")
-        self.assertEqual(result["proposed_reviewer"], "Claude Opus")
+        self.assertEqual(result["proposed_reviewer"], "Claude Opus 5.5")
+        self.assertEqual(
+            (result["reviewer_model_id"], result["reviewer_effort"]),
+            ("claude-opus-5-5", "high"),
+        )
+        alt = result["optional_reviewer"]
+        self.assertEqual((alt["model_id"], alt["effort"]), ("claude-fable-5-2", "high"))
+        self.assertIn("explicitly approved", alt["condition"])
         self.assertIn("before launch", result["approval"])

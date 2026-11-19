@@ -24,7 +24,7 @@ def recommend(
     route = {
         "lead": "Codex",
         "model": "GPT-6.2 Sol",
-        "effort": "low",
+        "effort": "high",
         "action": "answer_and_stop",
         "external_session": "none",
     }
@@ -32,7 +32,6 @@ def recommend(
         route["action"] = "ask_which_item"
     elif evidence in {"source-needed", "bulk-intake"}:
         route.update(
-            effort="medium",
             action="read_targeted_source"
             if evidence == "source-needed"
             else "prepare_local_drafts",
@@ -42,13 +41,19 @@ def recommend(
     elif evidence == "documented-conflict":
         route["action"] = "cite_both_and_keep_decision_open"
     elif evidence in {"difficult-reading", "competing-readings"}:
-        route.update(
-            model="GPT-6.2 Astra", effort="high", action="inspect_competing_evidence"
-        )
+        route.update(model="GPT-6.2 Astra", action="inspect_competing_evidence")
         if evidence == "competing-readings" and material and independent_useful:
             route.update(
                 action="ask_for_specific_handoff",
-                proposed_reviewer="Claude Opus",
+                proposed_reviewer="Claude Opus 5.5",
+                reviewer_model_id="claude-opus-5-5",
+                reviewer_effort="high",
+                optional_reviewer={
+                    "model": "Claude Fable 5.2",
+                    "model_id": "claude-fable-5-2",
+                    "effort": "high",
+                    "condition": "Only if available and explicitly approved for this assignment including Pro usage credits.",
+                },
                 approval="explicit approval for this assignment before launch",
             )
     return route
