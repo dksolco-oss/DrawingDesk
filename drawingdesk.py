@@ -90,23 +90,68 @@ def query(root, args):
 def crop(root, args):
     with closing(connect(root)) as db:
         page = source_current(root, db, args.page)
-    x, y, X, Y = args.box
-    if not (
-        0 <= x < X <= page["width"]
-        and 0 <= y < Y <= page["height"]
-        and 0 < args.scale <= 6
-    ):
-        raise ValueError("Crop rectangle or scale is outside the source page.")
+    if args.polygon:
+        poly = [float(c) for c in args.polygon]
+        if len(poly) < 6 or len(poly) % 2 != 0:
+            raise ValueError("Polygon requires at least 3 points (even coordinate list with len >= 6).")
+        xs = poly[0::2]
+        ys = poly[1::2]
+        if not (
+            all(0 <= x <= page["width"] for x in xs)
+            and all(0 <= y <= page["height"] for y in ys)
+            and min(xs) < max(xs)
+            and min(ys) < max(ys)
+            and 0 < args.scale <= 6
+        ):
+            raise ValueError("Crop polygon or scale is outside the source page.")
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        margin = getattr(args, "margin", 0.05)
+        margin_x = (max_x - min_x) * margin
+        margin_y = (max_y - min_y) * margin
+        box_x = max(0.0, min_x - margin_x)
+        box_y = max(0.0, min_y - margin_y)
+        box_X = min(float(page["width"]), max_x + margin_x)
+        box_Y = min(float(page["height"]), max_y + margin_y)
+        clip_box = [box_x, box_y, box_X, box_Y]
+        canonical_target = ["polygon", poly, args.scale, margin]
+    elif args.box:
+        x, y, X, Y = args.box
+        if not (
+            0 <= x < X <= page["width"]
+            and 0 <= y < Y <= page["height"]
+            and 0 < args.scale <= 6
+        ):
+            raise ValueError("Crop rectangle or scale is outside the source page.")
+        clip_box = args.box
+        canonical_target = args.box
+    else:
+        raise ValueError("Either --box or --polygon must be provided.")
+
     directory = within(root, root / "Verification/evidence")
     directory.mkdir(exist_ok=True)
     key = hashlib.sha256(
-        canonical([page["sha"], page["pdf_page"], args.box, args.scale]).encode()
+        canonical([page["sha"], page["pdf_page"], canonical_target, args.scale]).encode()
     ).hexdigest()[:20]
     dest = within(directory, directory / (args.page + "-" + key + ".png"))
     with fitz.open(page["file_path"]) as pdf:
-        pdf[page["pdf_page"] - 1].get_pixmap(
-            clip=fitz.Rect(args.box), matrix=fitz.Matrix(args.scale, args.scale)
-        ).save(dest)
+        pix = pdf[page["pdf_page"] - 1].get_pixmap(
+            clip=fitz.Rect(clip_box), matrix=fitz.Matrix(args.scale, args.scale)
+        )
+        if args.polygon:
+            from PIL import Image, ImageDraw
+            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            poly_pix = [
+                ((poly[i] - clip_box[0]) * args.scale, (poly[i + 1] - clip_box[1]) * args.scale)
+                for i in range(0, len(poly), 2)
+            ]
+            mask = Image.new("L", (pix.width, pix.height), 0)
+            ImageDraw.Draw(mask).polygon(poly_pix, fill=255)
+            white_bg = Image.new("RGB", (pix.width, pix.height), (255, 255, 255))
+            result = Image.composite(img, white_bg, mask)
+            result.save(dest, format="PNG")
+        else:
+            pix.save(dest)
     print(dest)
 
 
@@ -217,8 +262,10 @@ def main(argv=None):
         if name in ("record", "record-link"):
             cmd.add_argument("fact", type=Path)
         if name == "crop":
-            cmd.add_argument("--box", nargs=4, type=float, required=True)
+            cmd.add_argument("--box", nargs=4, type=float, default=None)
+            cmd.add_argument("--polygon", nargs="+", type=float, default=None)
             cmd.add_argument("--scale", type=float, default=2)
+            cmd.add_argument("--margin", type=float, default=0.05)
     args = ap.parse_args(argv)
     if args.action == "route":
         print_route(args)

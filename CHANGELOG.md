@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Polygonal cropping and reviewer red-polygon layer.** Added `--polygon` support to `crop` with an automatic 5% margin and outside white-out step. Added polygon geometry validation to ledger facts and an interactive SVG red-polygon reviewer candidate layer to `Page map.html`.
+
 - All model routes now specify high effort, including Sol and Astra. Independent review defaults to Opus 5.5 high, with Fable 5.2 high conditional on account access and assignment-specific usage-credit approval.
 
 - Codex-led model-routing SOP and offline `route` command. Verified lookups stay local. Material unresolved interpretations can trigger an assignment-specific approval request for visible Claude review.

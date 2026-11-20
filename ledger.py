@@ -79,15 +79,25 @@ def append(root, db, fact, page, *, expected):
     if fact["sha"] != page["sha"] or fact["page_id"] != page["page_id"]:
         raise ValueError("Review hash/page mismatch.")
     box = fact["box"]
-    if (
-        len(box) != 4
-        or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in box)
-        or not (
+    is_rect = (
+        len(box) == 4
+        and all(isinstance(x, (int, float)) and math.isfinite(x) for x in box)
+        and (
             0 <= box[0] < box[2] <= page["width"]
             and 0 <= box[1] < box[3] <= page["height"]
         )
-    ):
-        raise ValueError("Invalid displayed-page source rectangle.")
+    )
+    is_poly = (
+        len(box) >= 6
+        and len(box) % 2 == 0
+        and all(isinstance(x, (int, float)) and math.isfinite(x) for x in box)
+        and all(0 <= box[i] <= page["width"] for i in range(0, len(box), 2))
+        and all(0 <= box[i] <= page["height"] for i in range(1, len(box), 2))
+        and min(box[0::2]) < max(box[0::2])
+        and min(box[1::2]) < max(box[1::2])
+    )
+    if not (is_rect or is_poly):
+        raise ValueError("Invalid displayed-page source rectangle or polygon.")
     for key in ("scope", "row_key", "label", "field", "method", "reason"):
         if not isinstance(fact.get(key), str) or not fact[key].strip():
             raise ValueError("Missing " + key)
