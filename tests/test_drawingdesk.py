@@ -607,3 +607,44 @@ class DrawingDeskTest(unittest.TestCase):
                 str(self.base / "other"),
             )
         self.assertFalse((self.base / "other").exists())
+
+    def test_polygon_crop_with_whiteout_and_reviewer_page_map_layer(self):
+        from PIL import Image
+
+        self.setup_review()
+        # Crop with triangular polygon
+        poly_coords = ["60", "80", "200", "80", "150", "120"]
+        dest_str = self.run_job(
+            "crop", "--page", self.pid, "--polygon", *poly_coords, "--scale", "2"
+        ).strip()
+        crop_path = Path(dest_str)
+        self.assertTrue(crop_path.is_file())
+        with Image.open(crop_path) as im:
+            self.assertEqual(im.format, "PNG")
+            # Top-left corner (0,0) is in the margin outside the triangle and must be pure white (#FFFFFF)
+            pixel = im.getpixel((0, 0))[:3]
+            self.assertEqual(pixel, (255, 255, 255))
+
+        # Record fact with polygon coordinates and open review status
+        poly_fact = dict(
+            self.fact,
+            box=[60, 80, 200, 80, 150, 120],
+            field="notes",
+            reading="raster schedule note",
+            status="open",
+            reason="unclear raster text in polygon",
+            image="evidence/" + crop_path.name,
+        )
+        self.input.write_text(json.dumps(poly_fact))
+        event = int(self.run_job("record", str(self.input)))
+        self.assertGreater(event, 0)
+
+        # Refresh index and verify Page map.html includes the Reviewer Layer and polygon
+        self.run_job("index")
+        page_map_content = (
+            self.intake / "Verification" / "Page map.html"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Reviewer Layer", page_map_content)
+        self.assertIn("red polygon", page_map_content)
+        self.assertIn("<polygon points=", page_map_content)
+        self.assertIn(crop_path.name, page_map_content)

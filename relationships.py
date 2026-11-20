@@ -149,7 +149,11 @@ def save_link(root, fact):
         check_support(db, current, support)
         if not fact.get("method", "").strip() or not fact.get("reason", "").strip():
             raise ValueError("Document the source check and its basis.")
-        x, y, X, Y = fact["box"]
+        if len(fact["box"]) == 4:
+            x, y, X, Y = fact["box"]
+        else:
+            xs, ys = fact["box"][0::2], fact["box"][1::2]
+            x, y, X, Y = min(xs), min(ys), max(xs), max(ys)
         a, b, A, B = src["box"]
         if x > a + 0.01 or y > b + 0.01 or X < A - 0.01 or Y < B - 0.01:
             raise ValueError("Evidence rectangle must include the mapped callout.")
